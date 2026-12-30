@@ -160,6 +160,7 @@ def process_single_directory(basedir: str, episode_dir: str, load_image: bool) -
             if num_lines != len(complete_events):
                 return None
 
+        video_length = get_duration(video_path)
         last_time_stamp = None
         with open(vis_events_path, encoding="utf-8-sig") as f:
             for index, line in enumerate(f):
@@ -182,34 +183,32 @@ def process_single_directory(basedir: str, episode_dir: str, load_image: bool) -
                 elif "scroll" in complete_events[index]["action"].lower():
                     event["trace"] = complete_events[index]["trace"]
 
-                video_length = get_duration(video_path)
-                if complete_events[index]["action"].lower() in ["click", "mouse_press", "drag"] and "pre_move" in complete_events[index]:
-                    timestamp, _ = find_loading_complete_time(
-                        video_path,
-                        start_time=complete_events[index]["pre_move"]["start_time"],
-                        end_time=event["start_time"],
-                        video_start_timestamp=raw_traj["metadata"]["video_start_timestamp"],
-                    )
-                else:
-                    timestamp = max(0.01, event["start_time"] - raw_traj["metadata"]["video_start_timestamp"] - 0.5)
-
-                if timestamp >= video_length:
-                    timestamp = max(0.0, video_length - 0.01)
-
-                try:
-                    frame = extract_frame_at_timestamp(video_path, timestamp)
-                    if frame and load_image:
-                        event["frame"] = f"data:image/png;base64,{encode_image(frame)}"
+                event["frame"] = None
+                if load_image:
+                    if complete_events[index]["action"].lower() in ["click", "mouse_press", "drag"] and "pre_move" in complete_events[index]:
+                        timestamp, _ = find_loading_complete_time(
+                            video_path,
+                            start_time=complete_events[index]["pre_move"]["start_time"],
+                            end_time=event["start_time"],
+                            video_start_timestamp=raw_traj["metadata"]["video_start_timestamp"],
+                        )
                     else:
-                        event["frame"] = None
-                except Exception:
-                    event["frame"] = None
+                        timestamp = max(0.01, event["start_time"] - raw_traj["metadata"]["video_start_timestamp"] - 0.5)
+
+                    if timestamp >= video_length:
+                        timestamp = max(0.0, video_length - 0.01)
+
+                    try:
+                        frame = extract_frame_at_timestamp(video_path, timestamp)
+                        if frame:
+                            event["frame"] = f"data:image/png;base64,{encode_image(frame)}"
+                    except Exception:
+                        pass
 
                 last_time_stamp = event["end_time"]
                 event["axtree"] = None
                 events.append(event)
 
-        video_length = get_duration(video_path)
         if last_time_stamp is not None:
             if video_length + raw_traj["metadata"]["video_start_timestamp"] > last_time_stamp:
                 terminate_time_stamp, _ = find_terminate_time(
@@ -221,7 +220,7 @@ def process_single_directory(basedir: str, episode_dir: str, load_image: bool) -
             else:
                 terminate_time_stamp = max(0.0, video_length - 0.01)
             try:
-                terminate_frame = extract_frame_at_timestamp(video_path, terminate_time_stamp)
+                terminate_frame = extract_frame_at_timestamp(video_path, terminate_time_stamp) if load_image else None
                 terminate_event = {
                     "action": "terminate",
                     "description": "terminate the task",
@@ -230,7 +229,7 @@ def process_single_directory(basedir: str, episode_dir: str, load_image: bool) -
                     "start_time": terminate_time_stamp,
                     "target": None,
                     "time_stamp": terminate_time_stamp,
-                    "frame": f"data:image/png;base64,{encode_image(terminate_frame)}" if (terminate_frame and load_image) else None,
+                    "frame": f"data:image/png;base64,{encode_image(terminate_frame)}" if terminate_frame else None,
                     "axtree": None,
                 }
                 events.append(terminate_event)
